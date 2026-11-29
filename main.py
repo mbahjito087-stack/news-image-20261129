@@ -25,28 +25,37 @@ def die(message):
 
 
 def frame_size(data):
-    """Find the (width, height) of a JPEG by walking its segments."""
+    """Find the (width, height) of a JPEG by walking its segments.
+
+    Fill bytes (extra 0xFF bytes before a marker code) are skipped, as
+    the JPEG spec allows them; a marker is only read once the run of
+    0xFF bytes ends.
+    """
     if data[:2] != b"\xff\xd8":
         die("asset.jpg does not start with a JPEG SOI marker")
     offset = 2
     while offset + 3 < len(data):
         if data[offset] != 0xFF:
             die("asset.jpg has a broken segment at byte %d" % offset)
-        marker = data[offset + 1]
+        while data[offset] == 0xFF:
+            offset += 1
+            if offset + 3 >= len(data):
+                die("asset.jpg ends inside a marker")
+        marker = data[offset]
         if marker == 0xD9:  # EOI before any frame header
             break
         if marker == 0xDA:  # scan data starts; frame header must precede it
             break
-        seg_len = (data[offset + 2] << 8) | data[offset + 3]
-        if seg_len < 2 or offset + 2 + seg_len > len(data):
+        seg_len = (data[offset + 1] << 8) | data[offset + 2]
+        if seg_len < 2 or offset + 1 + seg_len > len(data):
             die("asset.jpg has a bad segment length at byte %d" % offset)
         if marker in (0xC0, 0xC1, 0xC2):  # baseline / extended / progressive
             if seg_len < 7:
                 die("asset.jpg has a short frame header")
-            height = (data[offset + 5] << 8) | data[offset + 6]
-            width = (data[offset + 7] << 8) | data[offset + 8]
+            height = (data[offset + 4] << 8) | data[offset + 5]
+            width = (data[offset + 6] << 8) | data[offset + 7]
             return width, height
-        offset += 2 + seg_len
+        offset += 1 + seg_len
     die("asset.jpg has no JPEG frame header")
 
 
